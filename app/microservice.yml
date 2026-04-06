@@ -1,0 +1,91 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: fluentbit-config
+data:
+  fluent-bit.conf: |
+    [SERVICE]
+        Flush        5
+        Log_Level    info
+        Daemon       off
+
+    [INPUT]
+        Name         tail
+        Path         /var/log/*.log
+        Tag          app.*
+
+    [OUTPUT]
+        Name         stdout
+        Match        *
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: simpletimeservice
+  labels:
+    app: simpletimeservice
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: simpletimeservice
+  template:
+    metadata:
+      labels:
+        app: simpletimeservice
+    spec:
+      containers:
+        - name: simpletimeservice
+          image: public.ecr.aws/x9d8x9g6/particle41/simpletimeservice:1.0.0
+          ports:
+            - containerPort: 8080
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+            limits:
+              cpu: "250m"
+              memory: "256Mi"
+          livenessProbe:
+            httpGet:
+              path: /
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 8080
+            initialDelaySeconds: 3
+            periodSeconds: 5
+        - name: fluentbit
+          image: fluent/fluent-bit:3.2
+          resources:
+            requests:
+              cpu: "50m"
+              memory: "64Mi"
+            limits:
+              cpu: "100m"
+              memory: "128Mi"
+          volumeMounts:
+            - name: fluentbit-config
+              mountPath: /fluent-bit/etc/
+      volumes:
+        - name: fluentbit-config
+          configMap:
+            name: fluentbit-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: simpletimeservice
+  labels:
+    app: simpletimeservice
+spec:
+  type: ClusterIP
+  selector:
+    app: simpletimeservice
+  ports:
+    - protocol: TCP
+      port: 80
+      targetPort: 8080
